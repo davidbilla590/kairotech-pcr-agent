@@ -6,10 +6,11 @@ import re
 import time
 import io
 import requests
+from urllib.parse import urlencode
 from datetime import date, timedelta
 from google import genai
 from google.genai import types
-from google_auth_oauthlib.flow import Flow
+from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 
 st.set_page_config(page_title="KairoTech Official DV360 PCR Agent", page_icon="🚀", layout="wide")
@@ -24,35 +25,51 @@ SCOPES = [
     "https://www.googleapis.com/auth/doubleclickbidmanager",
 ]
 
-# --- OAUTH 2.0 LOGIN FLOW (INTERNAL WORKSPACE) ---
-def get_oauth_flow():
-    client_config = {
-        "web": {
-            "client_id": st.secrets["GOOGLE_CLIENT_ID"],
-            "client_secret": st.secrets["GOOGLE_CLIENT_SECRET"],
-            "auth_uri": "https://accounts.google.com/o/oauth2/auth",
-            "token_uri": "https://oauth2.googleapis.com/token",
-            "redirect_uris": [st.secrets["REDIRECT_URI"]],
-        }
-    }
-    flow = Flow.from_client_config(client_config, scopes=SCOPES)
-    flow.redirect_uri = st.secrets["REDIRECT_URI"]
-    return flow
-
+# --- DIRECT OAUTH 2.0 LOGIN FLOW (NO PKCE SESSION LOSS) ---
 def handle_google_login():
     if "google_creds" in st.session_state:
         return st.session_state["google_creds"]
 
     query_params = st.query_params
     if "code" in query_params:
-        flow = get_oauth_flow()
-        flow.fetch_token(code=query_params["code"])
-        st.session_state["google_creds"] = flow.credentials
-        st.query_params.clear()
+        auth_code = query_params["code"]
+        st.query_params.clear()  # Clear immediately so a rerun never reuses the single-use code
+        token_resp = requests.post(
+            "https://oauth2.googleapis.com/token",
+            data={
+                "code": auth_code,
+                "client_id": st.secrets["GOOGLE_CLIENT_ID"],
+                "client_secret": st.secrets["GOOGLE_CLIENT_SECRET"],
+                "redirect_uri": st.secrets["REDIRECT_URI"],
+                "grant_type": "authorization_code",
+            },
+            timeout=15,
+        )
+        token_data = token_resp.json()
+        if "access_token" not in token_data:
+            st.error(f"Login token error: {token_data.get('error_description', token_data)}")
+            st.stop()
+
+        creds = Credentials(
+            token=token_data["access_token"],
+            refresh_token=token_data.get("refresh_token"),
+            token_uri="https://oauth2.googleapis.com/token",
+            client_id=st.secrets["GOOGLE_CLIENT_ID"],
+            client_secret=st.secrets["GOOGLE_CLIENT_SECRET"],
+            scopes=SCOPES,
+        )
+        st.session_state["google_creds"] = creds
         st.rerun()
 
-    flow = get_oauth_flow()
-    auth_url, _ = flow.authorization_url(prompt="consent", access_type="offline")
+    params = {
+        "client_id": st.secrets["GOOGLE_CLIENT_ID"],
+        "redirect_uri": st.secrets["REDIRECT_URI"],
+        "response_type": "code",
+        "scope": " ".join(SCOPES),
+        "access_type": "offline",
+        "prompt": "consent",
+    }
+    auth_url = f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}"
     st.title("🚀 KairoTech Official DV360 → PCR Deck Agent")
     st.info("Sign in with your official company Google account to access your DV360 campaigns, Google Sheets, and Master PCR Templates.")
     st.link_button("🔐 Sign in with Official Google Account", auth_url, type="primary")
