@@ -25,7 +25,7 @@ SCOPES = [
     "https://www.googleapis.com/auth/doubleclickbidmanager",
 ]
 
-# --- DIRECT OAUTH 2.0 LOGIN FLOW (NO PKCE SESSION LOSS) ---
+# --- DIRECT OAUTH 2.0 LOGIN FLOW ---
 def handle_google_login():
     if "google_creds" in st.session_state:
         return st.session_state["google_creds"]
@@ -33,7 +33,7 @@ def handle_google_login():
     query_params = st.query_params
     if "code" in query_params:
         auth_code = query_params["code"]
-        st.query_params.clear()  # Clear immediately so a rerun never reuses the single-use code
+        st.query_params.clear()
         token_resp = requests.post(
             "https://oauth2.googleapis.com/token",
             data={
@@ -235,22 +235,21 @@ drive_svc, sheets_svc, slides_svc, dv360_svc, dbm_svc = get_user_services()
 
 st.title("🚀 KairoTech Official DV360 → PCR Deck Agent")
 with st.sidebar:
-    st.header("1. Select DV360 Campaign")
-    partner_id = st.text_input("DV360 Partner ID", value=st.secrets.get("DV360_PARTNER_ID", ""))
-    adv_id, cmp_id, cmp_label = None, None, ""
+    st.header("1. Select DV360 Campaign (Advertiser Level)")
+    adv_id = st.text_input("DV360 Advertiser ID", value=st.secrets.get("DV360_ADVERTISER_ID", ""))
+    cmp_id, cmp_label = None, ""
 
-    if partner_id:
+    if adv_id:
         try:
-            adv_resp = dv360_svc.advertisers().list(partnerId=partner_id, pageSize=200).execute()
-            adv_map = {f"{a['displayName']} ({a['advertiserId']})": a["advertiserId"] for a in adv_resp.get("advertisers", [])}
-            adv_label = st.selectbox("Advertiser", options=list(adv_map.keys()))
-            adv_id = adv_map.get(adv_label)
-
-            if adv_id:
-                cmp_resp = dv360_svc.advertisers().campaigns().list(advertiserId=adv_id, pageSize=200).execute()
-                cmp_map = {f"{c['displayName']} ({c['campaignId']})": c["campaignId"] for c in cmp_resp.get("campaigns", [])}
+            adv_info = dv360_svc.advertisers().get(advertiserId=adv_id.strip()).execute()
+            st.caption(f"Connected Advertiser: **{adv_info.get('displayName', adv_id)}**")
+            cmp_resp = dv360_svc.advertisers().campaigns().list(advertiserId=adv_id.strip(), pageSize=200).execute()
+            cmp_map = {f"{c['displayName']} ({c['campaignId']})": c["campaignId"] for c in cmp_resp.get("campaigns", [])}
+            if cmp_map:
                 cmp_label = st.selectbox("Campaign", options=list(cmp_map.keys()))
                 cmp_id = cmp_map.get(cmp_label)
+            else:
+                st.warning("No campaigns found under this Advertiser ID.")
         except Exception as e:
             st.error(f"DV360 Lookup Error: {e}")
 
@@ -270,11 +269,11 @@ with st.sidebar:
 
 if run_btn:
     if not (adv_id and cmp_id and template_url and folder_url):
-        st.error("Please select an Advertiser, Campaign, Master Template URL, and Output Drive Folder URL.")
+        st.error("Please enter an Advertiser ID, select a Campaign, and provide both the Template URL and Output Drive Folder URL.")
     else:
         with st.status("Pulling Live DV360 Reports & Building Presentation...", expanded=True) as status:
             st.write("📡 Querying DV360 Bid Manager API (Pacing, Creative, Audience, Domains)...")
-            reports = pull_all_campaign_reports(dbm_svc, adv_id, cmp_id, start_dt, end_dt)
+            reports = pull_all_campaign_reports(dbm_svc, adv_id.strip(), cmp_id, start_dt, end_dt)
 
             st.write("🧠 Gemini AI synthesizing cross-report insights...")
             ai_story = generate_ai_pcr_story(cmp_label, start_dt, end_dt, reports, media_plan_file)
