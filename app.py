@@ -98,7 +98,6 @@ def extract_drive_id(url_or_id: str) -> str:
 
 # --- LIVE DV360 DATA PULL (BID MANAGER V2 VALID ENUMS) ---
 def run_dbm_report(dbm_svc, advertiser_id, campaign_id, start_dt, end_dt, group_bys, metrics):
-    safe_group_bys = list(dict.fromkeys(list(group_bys) + ["FILTER_ADVERTISER_CURRENCY"]))
     query_body = {
         "metadata": {
             "title": f"PCR_Temp_{campaign_id}_{int(time.time())}",
@@ -111,7 +110,7 @@ def run_dbm_report(dbm_svc, advertiser_id, campaign_id, start_dt, end_dt, group_
         },
         "params": {
             "type": "STANDARD",
-            "groupBys": safe_group_bys,
+            "groupBys": group_bys,
             "filters": [
                 {"type": "FILTER_ADVERTISER", "value": str(advertiser_id)},
                 {"type": "FILTER_MEDIA_PLAN", "value": str(campaign_id)},
@@ -159,7 +158,7 @@ def pull_all_campaign_reports(dbm_svc, adv_id, cmp_id, start_dt, end_dt):
         "daily_pacing": run_dbm_report(dbm_svc, adv_id, cmp_id, start_dt, end_dt, ["FILTER_DATE", "FILTER_LINE_ITEM"], base_metrics),
         "creative_device": run_dbm_report(dbm_svc, adv_id, cmp_id, start_dt, end_dt, ["FILTER_CREATIVE", "FILTER_CREATIVE_SIZE", "FILTER_DEVICE_TYPE"], base_metrics),
         "audience_demo": run_dbm_report(dbm_svc, adv_id, cmp_id, start_dt, end_dt, ["FILTER_LINE_ITEM", "FILTER_AGE", "FILTER_GENDER"], base_metrics),
-        "top_domains": run_dbm_report(dbm_svc, adv_id, cmp_id, start_dt, end_dt, ["FILTER_SITE_ID"], base_metrics),
+        "top_domains": run_dbm_report(dbm_svc, adv_id, cmp_id, start_dt, end_dt, ["FILTER_SITE"], base_metrics),
     }
 
 # --- AI INSIGHT SYNTHESIZER ---
