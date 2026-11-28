@@ -27,7 +27,9 @@ SCOPES = [
     "https://www.googleapis.com/auth/doubleclickbidmanager",
 ]
 
-GEMINI_MODEL = "gemini-2.5-flash"
+# Model names get retired often. Override without touching code by adding
+# GEMINI_MODEL = "..." to your Streamlit secrets.
+GEMINI_MODEL = st.secrets.get("GEMINI_MODEL", "gemini-3.8-flash")
 
 
 # ---------------------------------------------------------------------------
