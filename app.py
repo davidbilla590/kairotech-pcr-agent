@@ -12,6 +12,7 @@ from google import genai
 from google.genai import types
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
 
 st.set_page_config(page_title="KairoTech Official DV360 PCR Agent", page_icon="🚀", layout="wide")
 
@@ -95,7 +96,7 @@ def extract_drive_id(url_or_id: str) -> str:
             return m.group(1)
     return url_or_id.strip()
 
-# --- LIVE DV360 DATA PULL ---
+# --- LIVE DV360 DATA PULL (BID MANAGER V2 VALID ENUMS) ---
 def run_dbm_report(dbm_svc, advertiser_id, campaign_id, start_dt, end_dt, group_bys, metrics):
     query_body = {
         "metadata": {
@@ -112,7 +113,7 @@ def run_dbm_report(dbm_svc, advertiser_id, campaign_id, start_dt, end_dt, group_
             "groupBys": group_bys,
             "filters": [
                 {"type": "FILTER_ADVERTISER", "value": str(advertiser_id)},
-                {"type": "FILTER_CAMPAIGN_ID", "value": str(campaign_id)},
+                {"type": "FILTER_MEDIA_PLAN", "value": str(campaign_id)},
             ],
             "metrics": metrics,
         },
@@ -157,7 +158,7 @@ def pull_all_campaign_reports(dbm_svc, adv_id, cmp_id, start_dt, end_dt):
         "daily_pacing": run_dbm_report(dbm_svc, adv_id, cmp_id, start_dt, end_dt, ["FILTER_DATE", "FILTER_LINE_ITEM"], base_metrics),
         "creative_device": run_dbm_report(dbm_svc, adv_id, cmp_id, start_dt, end_dt, ["FILTER_CREATIVE", "FILTER_CREATIVE_SIZE", "FILTER_DEVICE_TYPE"], base_metrics),
         "audience_demo": run_dbm_report(dbm_svc, adv_id, cmp_id, start_dt, end_dt, ["FILTER_LINE_ITEM", "FILTER_AGE", "FILTER_GENDER"], base_metrics),
-        "top_domains": run_dbm_report(dbm_svc, adv_id, cmp_id, start_dt, end_dt, ["FILTER_APP_URL"], base_metrics),
+        "top_domains": run_dbm_report(dbm_svc, adv_id, cmp_id, start_dt, end_dt, ["FILTER_SITE_ID"], base_metrics),
     }
 
 # --- AI INSIGHT SYNTHESIZER ---
@@ -282,36 +283,41 @@ if run_btn:
     if not (adv_id and cmp_id and template_url and folder_url):
         st.error("Please enter an Advertiser ID, select or enter a Campaign ID, and provide both the Template URL and Output Drive Folder URL.")
     else:
-        with st.status("Pulling Live DV360 Reports & Building Presentation...", expanded=True) as status:
-            st.write("📡 Querying DV360 Bid Manager API (Pacing, Creative, Audience, Domains)...")
-            reports = pull_all_campaign_reports(dbm_svc, adv_id.strip(), cmp_id, start_dt, end_dt)
+        try:
+            with st.status("Pulling Live DV360 Reports & Building Presentation...", expanded=True) as status:
+                st.write("📡 Querying DV360 Bid Manager API (Pacing, Creative, Audience, Domains)...")
+                reports = pull_all_campaign_reports(dbm_svc, adv_id.strip(), cmp_id, start_dt, end_dt)
 
-            st.write("🧠 Gemini AI synthesizing cross-report insights...")
-            ai_story = generate_ai_pcr_story(cmp_label, start_dt, end_dt, reports, media_plan_file)
+                st.write("🧠 Gemini AI synthesizing cross-report insights...")
+                ai_story = generate_ai_pcr_story(cmp_label, start_dt, end_dt, reports, media_plan_file)
 
-            st.write("📑 Copying Master Slide Template into your Drive folder...")
-            template_id = extract_drive_id(template_url)
-            folder_id = extract_drive_id(folder_url)
-            copied = drive_svc.files().copy(
-                fileId=template_id,
-                body={"name": f"{cmp_label} - PCR Deck", "parents": [folder_id]},
-                fields="id, webViewLink",
-            ).execute()
+                st.write("📑 Copying Master Slide Template into your Drive folder...")
+                template_id = extract_drive_id(template_url)
+                folder_id = extract_drive_id(folder_url)
+                copied = drive_svc.files().copy(
+                    fileId=template_id,
+                    body={"name": f"{cmp_label} - PCR Deck", "parents": [folder_id]},
+                    fields="id, webViewLink",
+                ).execute()
 
-            pres_id = copied["id"]
-            replacements = {
-                "October 27 to Nov 11": f"{start_dt.strftime('%B %d')} to {end_dt.strftime('%B %d, %Y')}",
-            }
-            reqs = [{"replaceAllText": {"containsText": {"text": k}, "replaceText": v}} for k, v in replacements.items()]
-            if reqs:
-                slides_svc.presentations().batchUpdate(presentationId=pres_id, body={"requests": reqs}).execute()
+                pres_id = copied["id"]
+                replacements = {
+                    "October 27 to Nov 11": f"{start_dt.strftime('%B %d')} to {end_dt.strftime('%B %d, %Y')}",
+                }
+                reqs = [{"replaceAllText": {"containsText": {"text": k}, "replaceText": v}} for k, v in replacements.items()]
+                if reqs:
+                    slides_svc.presentations().batchUpdate(presentationId=pres_id, body={"requests": reqs}).execute()
 
-            st.session_state["pres_id"] = pres_id
-            st.session_state["pres_link"] = copied["webViewLink"]
-            st.session_state["reports"] = reports
-            st.session_state["ai_story"] = ai_story
-            st.session_state["chat_history"] = []
-            status.update(label="✅ Live DV360 Data Pulled & PCR Deck Created!", state="complete")
+                st.session_state["pres_id"] = pres_id
+                st.session_state["pres_link"] = copied["webViewLink"]
+                st.session_state["reports"] = reports
+                st.session_state["ai_story"] = ai_story
+                st.session_state["chat_history"] = []
+                status.update(label="✅ Live DV360 Data Pulled & PCR Deck Created!", state="complete")
+        except HttpError as err:
+            st.error(f"Google API Error ({err.resp.status}): {err.content.decode('utf-8', errors='ignore')}")
+        except Exception as exc:
+            st.error(f"Unexpected Error: {exc}")
 
 if "ai_story" in st.session_state:
     col1, col2 = st.columns([1.1, 0.9], gap="large")
