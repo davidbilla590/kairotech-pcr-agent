@@ -98,6 +98,7 @@ def extract_drive_id(url_or_id: str) -> str:
 
 # --- LIVE DV360 DATA PULL (BID MANAGER V2 VALID ENUMS) ---
 def run_dbm_report(dbm_svc, advertiser_id, campaign_id, start_dt, end_dt, group_bys, metrics):
+    safe_group_bys = list(dict.fromkeys(list(group_bys) + ["FILTER_ADVERTISER_CURRENCY"]))
     query_body = {
         "metadata": {
             "title": f"PCR_Temp_{campaign_id}_{int(time.time())}",
@@ -110,7 +111,7 @@ def run_dbm_report(dbm_svc, advertiser_id, campaign_id, start_dt, end_dt, group_
         },
         "params": {
             "type": "STANDARD",
-            "groupBys": group_bys,
+            "groupBys": safe_group_bys,
             "filters": [
                 {"type": "FILTER_ADVERTISER", "value": str(advertiser_id)},
                 {"type": "FILTER_MEDIA_PLAN", "value": str(campaign_id)},
