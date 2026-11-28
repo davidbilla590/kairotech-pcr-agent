@@ -235,21 +235,32 @@ drive_svc, sheets_svc, slides_svc, dv360_svc, dbm_svc = get_user_services()
 
 st.title("🚀 KairoTech Official DV360 → PCR Deck Agent")
 with st.sidebar:
-    st.header("1. Select DV360 Campaign (Advertiser Level)")
+    st.header("1. Select DV360 Campaign")
     adv_id = st.text_input("DV360 Advertiser ID", value=st.secrets.get("DV360_ADVERTISER_ID", ""))
+    manual_cmp_id = st.text_input("DV360 Campaign ID (Optional — enter directly or pick below)")
     cmp_id, cmp_label = None, ""
 
     if adv_id:
         try:
             adv_info = dv360_svc.advertisers().get(advertiserId=adv_id.strip()).execute()
             st.caption(f"Connected Advertiser: **{adv_info.get('displayName', adv_id)}**")
-            cmp_resp = dv360_svc.advertisers().campaigns().list(advertiserId=adv_id.strip(), pageSize=200).execute()
-            cmp_map = {f"{c['displayName']} ({c['campaignId']})": c["campaignId"] for c in cmp_resp.get("campaigns", [])}
-            if cmp_map:
-                cmp_label = st.selectbox("Campaign", options=list(cmp_map.keys()))
-                cmp_id = cmp_map.get(cmp_label)
+
+            if manual_cmp_id.strip():
+                cmp_info = dv360_svc.advertisers().campaigns().get(
+                    advertiserId=adv_id.strip(),
+                    campaignId=manual_cmp_id.strip()
+                ).execute()
+                cmp_id = cmp_info["campaignId"]
+                cmp_label = f"{cmp_info['displayName']} ({cmp_id})"
+                st.success(f"Selected Campaign: **{cmp_label}**")
             else:
-                st.warning("No campaigns found under this Advertiser ID.")
+                cmp_resp = dv360_svc.advertisers().campaigns().list(advertiserId=adv_id.strip(), pageSize=200).execute()
+                cmp_map = {f"{c['displayName']} ({c['campaignId']})": c["campaignId"] for c in cmp_resp.get("campaigns", [])}
+                if cmp_map:
+                    cmp_label = st.selectbox("Or Select Campaign from List", options=list(cmp_map.keys()))
+                    cmp_id = cmp_map.get(cmp_label)
+                else:
+                    st.warning("No campaigns found under this Advertiser ID.")
         except Exception as e:
             st.error(f"DV360 Lookup Error: {e}")
 
@@ -269,7 +280,7 @@ with st.sidebar:
 
 if run_btn:
     if not (adv_id and cmp_id and template_url and folder_url):
-        st.error("Please enter an Advertiser ID, select a Campaign, and provide both the Template URL and Output Drive Folder URL.")
+        st.error("Please enter an Advertiser ID, select or enter a Campaign ID, and provide both the Template URL and Output Drive Folder URL.")
     else:
         with st.status("Pulling Live DV360 Reports & Building Presentation...", expanded=True) as status:
             st.write("📡 Querying DV360 Bid Manager API (Pacing, Creative, Audience, Domains)...")
@@ -333,3 +344,4 @@ if "ai_story" in st.session_state:
                 st.session_state["chat_history"].append({"role": "assistant", "content": reply})
                 with st.chat_message("assistant"):
                     st.write(reply)
+# === END OF APP.PY ===
